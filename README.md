@@ -29,7 +29,7 @@ A sophisticated example can be found in a branch of our [Demo Project Repository
 ## Plugin Structure
 
 The plugin's structure is fairly straight forward - it consists of two classes basically:
-- The `UOdinFmodAdapterComponent` working as a substitute for the [UOdinSynthComponent](/voice/unreal/blueprint-reference/odin-synth-component/). This component passes the Odin Media Stream to the FMOD Audio Engine instead of the Unreal Audio Engine.
+- The `UOdinFmodAdapterComponent` working as a substitute for the [UOdinSynthComponent](https://docs.4players.io/voice/unreal/blueprint-reference/odin-synth-component/). This component passes the Odin Media Stream to the FMOD Audio Engine instead of the Unreal Audio Engine.
 - The `UFmodOdinSubsystem` starts Odin with the correct sample rate, defined in FMOD. This class does its work without the need to adjust anything in the Unreal Project.
 
 ## Usage
@@ -61,7 +61,7 @@ These are the steps to take in FMOD Studio:
 
 4. Add the event to a sound bank
 
-![Add event to sound bank](/img/ofmod-studio-add-to-bank.png)
+![Add event to sound bank](/img/fmod-studio-add-to-bank.png)
 
 That is all that is needed to setup the event in FMOD Studio, the other steps are taken in the Unreal Project. Build the FMOD Project as usual - exporting to your Unreal Project and switch to the Unreal Editor.
 
@@ -70,12 +70,12 @@ That is all that is needed to setup the event in FMOD Studio, the other steps ar
 In the next step we will now use the Adapter Component to play back the incoming Odin Media Stream.
 
 First replace the creation of an `OdinSynthComponent` that you have placed in
-the [Odin Unreal Guide](/voice/unreal/manual)
+the [Odin Unreal Guide](https://docs.4players.io/voice/unreal/manual)
 in your project with the plugin's `UOdinFmodAdapterComponent`.
 
 In the `OnMediaAdded` event of your Odin implementation in your project you can then call the `Play Odin Voice` afterwards. This function takes the FMOD Event defined earlier and the Odin Media Stream as Inputs. If both are valid, it will assign the Media Stream and then play the FMOD Event. This should look something like this:
 
-![Replacing Blueprint Nodes](/img/unreal-blueprint-replace-nodes.png)
+![Replacing Blueprint Nodes](https://docs.4players.io/assets/images/odin-wwise-blueprint-69bff61ce84481a2520037fe92ea0eb8.png)
 
 Like with the `OdinSynthComponent`, you can also choose to place the `UOdinFmodAdapter` directly on the Player Character
 as a component and then reference it in your `OnMediaAdded` event handler. This way you do not have to create it in the
