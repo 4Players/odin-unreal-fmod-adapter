@@ -7,7 +7,7 @@ the [FMOD Audio Solution](https://www.fmod.com/docs/2.02/unreal/welcome.html) in
 
 ## Guide
 
-Following is a guide on how to integrate the Plugin in your Unreal Engine project. Alternatively you can look it up in our [Developer Documentation](https://docs.4players.io/voice/unreal/guides/odin-fmod-adapter-unreal#usage).
+Following is a guide on how to integrate the Plugin in your Unreal Engine project. Alternatively you can look it up in our [Developer Documentation](https://docs.4players.io/voice/unreal/guides/odin-fmod-adapter-unreal/#usage).
 
 ## Getting Started
 
@@ -20,7 +20,7 @@ To use the Component we recommend the following:
 To set up FMOD in your project, please follow FMOD's in-depth integration-tutorial. You can find the
 tutorial [here](https://www.fmod.com/docs/2.03/unreal/welcome.html).
 
-To set up the ODIN Voice Chat Plugin, please take a look at our Getting-Started guide, which you can find [here](https://docs.4players.io/voice/unreal).
+To set up the ODIN Voice Chat Plugin, please take a look at our Getting-Started guide, which you can find [here](https://docs.4players.io/voice/unreal/).
 
 This readme will show you the changes to make, when integrating Odin with FMOD based on the outcome of the Getting Started Guide - as most steps are identical to the usual integration of Odin in your Unreal Project and we only need to exchange a few nodes and scene components in the end.
 
@@ -70,7 +70,7 @@ That is all that is needed to setup the event in FMOD Studio, the other steps ar
 In the next step we will now use the Adapter Component to play back the incoming Odin Media Stream.
 
 First replace the creation of an `OdinSynthComponent` that you have placed in
-the [Odin Unreal Guide](https://docs.4players.io/voice/unreal/manual)
+the [Odin Unreal Guide](https://docs.4players.io/voice/unreal/manual/)
 in your project with the plugin's `UOdinFmodAdapterComponent`.
 
 In the `OnMediaAdded` event of your Odin implementation in your project you can then call the `Play Odin Voice` afterwards. This function takes the FMOD Event defined earlier and the Odin Media Stream as Inputs. If both are valid, it will assign the Media Stream and then play the FMOD Event. This should look something like this:
@@ -93,5 +93,5 @@ aka "_proximity chat_" or "_positional audio_":
 
 - [FMOD Spatial Audio](https://www.fmod.com/docs/2.02/studio/advanced-topics.html#spatialization-options)
 - [Video Tutorial Series on Odin and Unreal Engine](https://www.youtube.com/playlist?list=PLAe4Im8mFTAuFFrFKnnl_MMJi8de7dYHs)
-- [Odin General Introduction](/voice/introduction/)
-- [Odin Unreal SDK Blueprint Reference](/voice/unreal/blueprint-reference/)
+- [ODIN Voice General Introduction](https://docs.4players.io/voice/introduction/)
+- [ODIN Voice Unreal SDK Blueprint Reference](https://docs.4players.io/voice/unreal/blueprint-reference/)
