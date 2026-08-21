@@ -77,7 +77,7 @@ In the `OnPeerJoined` event of your Odin implementation in your project you can 
 ![Replacing Blueprint Nodes](/img/unreal-blueprint-replace-nodes.png)
 
 Like with the `OdinSynthComponent`, you can also choose to place the `UOdinFmodAdapter` directly on the Player Character
-as a component and then reference it in your `OnMediaAdded` event handler. This way you do not have to create it in the
+as a component and then reference it in your `OnPeerJoined` event handler. This way you do not have to create it in the
 Blueprint and it is easier to change its properties - e.g. its FMOD-specific (attenuation) settings.
 
 ## Conclusion
