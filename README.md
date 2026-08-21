@@ -3,7 +3,7 @@
 ![FMOD and ODIN](/img/fmod_unreal_odin_header.jpg)
 
 This is an additional Unreal Engine plugin, providing you with a Scene Component integrating the [ODIN Voice Chat Plugin](https://odin.4players.io/voice-chat/) with
-the [FMOD Audio Solution](https://www.fmod.com/docs/2.02/unreal/welcome.html) in Unreal.
+the [FMOD Audio Solution](https://www.fmod.com/docs/2.03/unreal/welcome.html) in Unreal.
 
 ## Guide
 
@@ -15,7 +15,7 @@ To use the Component we recommend the following:
 
 - Basic knowledge of Unreal as well as FMOD
 - The FMOD Plugin for Unreal, which you can get [here](https://www.fmod.com/download#fmodforunreal)
-- The ODIN Voice Chat Plugin, available [here](https://github.com/4Players/odin-sdk-unreal/releases)
+- The ODIN 2 Voice Chat Plugin, available [here](https://github.com/4Players/odin-sdk-unreal/releases)
 
 To set up FMOD in your project, please follow FMOD's in-depth integration-tutorial. You can find the
 tutorial [here](https://www.fmod.com/docs/2.03/unreal/welcome.html).
@@ -24,13 +24,12 @@ To set up the ODIN Voice Chat Plugin, please take a look at our Getting-Started 
 
 This readme will show you the changes to make, when integrating Odin with FMOD based on the outcome of the Getting Started Guide - as most steps are identical to the usual integration of Odin in your Unreal Project and we only need to exchange a few nodes and scene components in the end.
 
-A sophisticated example can be found in a branch of our [Demo Project Repository](https://github.com/4Players/odin-unreal-demo/tree/fmod-adapter-sample). A minimal sample is available in our [Minimal Sample Repository](https://github.com/4Players/odin-unreal-minimal-samples/tree/fmod-adapter-sample).
+ A minimal sample is available in our [Minimal Sample Repository](https://github.com/4Players/odin-unreal-minimal-samples/tree/fmod-adapter-sample). A sophisticated example of the Odin 1 version of this plugin can be found in a branch of our [Demo Project Repository](https://github.com/4Players/odin-unreal-demo/tree/fmod-adapter-sample).
 
 ## Plugin Structure
 
-The plugin's structure is fairly straight forward - it consists of two classes basically:
-- The `UOdinFmodAdapterComponent` working as a substitute for the [UOdinSynthComponent](https://docs.4players.io/voice/unreal/blueprint-reference/odin-synth-component/). This component passes the Odin Media Stream to the FMOD Audio Engine instead of the Unreal Audio Engine.
-- The `UFmodOdinSubsystem` starts Odin with the correct sample rate, defined in FMOD. This class does its work without the need to adjust anything in the Unreal Project.
+The plugin's structure is fairly straight forward - it consists of one class basically:
+- The `UOdinFmodAdapterComponent` working as a substitute for the [UOdinSynthComponent](https://docs.4players.io/voice/unreal/blueprint-reference/odin-synth-component/). This component passes the Odin Decoder to the FMOD Audio Engine instead of the Unreal Audio Engine.
 
 ## Usage
 
@@ -39,7 +38,7 @@ The plugin's structure is fairly straight forward - it consists of two classes b
 You can install the plugin similarly to the Odin plugin:
 1. Download the Code of this repository.
 2. Unpack and copy to your Unreal Project's `Plugins` folder. If not present, create the folder manually.
-3. Follow the steps in below to implement the Adapter Component in your game!
+3. Follow the steps below to implement the Adapter Component in your game!
 
 ### FMOD Studio
 
@@ -73,7 +72,7 @@ First replace the creation of an `OdinSynthComponent` that you have placed in
 the [Odin Unreal Guide](https://docs.4players.io/voice/unreal/manual/)
 in your project with the plugin's `UOdinFmodAdapterComponent`.
 
-In the `OnMediaAdded` event of your Odin implementation in your project you can then call the `Play Odin Voice` afterwards. This function takes the FMOD Event defined earlier and the Odin Media Stream as Inputs. If both are valid, it will assign the Media Stream and then play the FMOD Event. This should look something like this:
+In the `OnPeerJoined` event of your Odin implementation in your project you can then call the `Play Odin Voice` routine afterwards. Also Consider using `Get Fmod Sample Rate` and use the result in the creation of the `Odin Decoder` This function takes the FMOD Event defined earlier and the Odin Media Stream as Inputs. If both are valid, it will assign the Media Stream and then play the FMOD Event. This should look something like this:
 
 ![Replacing Blueprint Nodes](https://docs.4players.io/assets/images/odin-wwise-blueprint-69bff61ce84481a2520037fe92ea0eb8.png)
 

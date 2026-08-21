@@ -5,11 +5,10 @@
 #include "CoreMinimal.h"
 #include "FMODAudioComponent.h"
 #include "fmod_studio.hpp"
-#include "Components/ActorComponent.h"
 #include "OdinFmodAdapterComponent.generated.h"
 
-class OdinMediaSoundGenerator;
-class UOdinPlaybackMedia;
+class FOdinSoundGenerator;
+class UOdinDecoder;
 
 UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class ODINFMODADAPTER_API UOdinFmodAdapterComponent : public UFMODAudioComponent
@@ -20,30 +19,50 @@ public:
 	// Sets default values for this component's properties
 	UOdinFmodAdapterComponent();
 
-	void EndPlay(EEndPlayReason::Type reason) override;
+	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
-	/** Start a sound playing on an audio component. */
+	/**
+	 * Starts an FMOD event and supplies it with audio from an Odin v2 decoder.
+	 * The decoder must already be registered to the desired room and peer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Odin|FMOD")
-	void PlayOdinVoice(UFMODEvent* OdinVoiceEvent, UPARAM(ref)UOdinPlaybackMedia*& Media);
+	void PlayOdinVoice(UFMODEvent* OdinVoiceEvent, UOdinDecoder* Decoder);
 
-	FMOD_RESULT dspreadcallback(FMOD_DSP_STATE* dsp_state, float* data, unsigned int datalen, int inchannels, int outchannels);
+	/** Assigns an Odin v2 decoder without starting an FMOD event. */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Odin|FMOD", meta = (Keywords = "Connect Decoder"))
+	void AssignOdinDecoder(UOdinDecoder* Decoder);
 
-	static FMOD_RESULT OdinDSPReadCallback(FMOD_DSP_STATE* dsp_state, float* inbuffer, float* outbuffer, unsigned int length, int inchannels, int* outchannels);
+	/** Disconnects the current decoder. The component can be reused afterwards. */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Odin|FMOD", meta = (Keywords = "Disconnect Clear Decoder"))
+	void UnassignOdinDecoder();
+
+	/**
+	 * Returns the FMOD mixer sample rate. Use this value when constructing the Odin decoder.
+	 * Falls back to 48 kHz while the FMOD runtime system is unavailable.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Audio|Odin|FMOD")
+	int32 GetFmodSampleRate() const;
 
 protected:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Odin|Sound")
-	UOdinPlaybackMedia* PlaybackMedia = nullptr;
-	TSharedPtr<OdinMediaSoundGenerator, ESPMode::ThreadSafe> SoundGenerator;
+	UOdinDecoder* PlaybackDecoder = nullptr;
 
-	float* Buffer = nullptr;
-	unsigned int BufferSize = 0;
-
-
-	FMOD::Sound* Sound = nullptr;
-	FMOD::DSP* mOdinDSP = nullptr;
-	FMOD::ChannelGroup* group;
+	TSharedPtr<FOdinSoundGenerator, ESPMode::ThreadSafe> SoundGenerator;
+	FCriticalSection SoundGeneratorCriticalSection;
+	FMOD::DSP* OdinDSP = nullptr;
+	FMOD::ChannelGroup* ChannelGroup = nullptr;
+	FTimerHandle PlayVoiceTimerHandle;
 
 	void PlayOdinVoiceInternal();
-	void AssignOdinMediaInternal(UOdinPlaybackMedia*& Media);
+	void ReleaseOdinDSP();
+	FMOD_RESULT ReadOdinAudio(float* Data, unsigned int FrameCount, int* OutputChannels);
+
+	static FMOD_RESULT F_CALL OdinDSPReadCallback(
+		FMOD_DSP_STATE* DSPState,
+		float* InBuffer,
+		float* OutBuffer,
+		unsigned int Length,
+		int InChannels,
+		int* OutChannels);
 };
