@@ -74,7 +74,7 @@ in your project with the plugin's `UOdinFmodAdapterComponent`.
 
 In the `OnPeerJoined` event of your Odin implementation in your project you can then call the `Play Odin Voice` routine afterwards. Also Consider using `Get Fmod Sample Rate` and use the result in the creation of the `Odin Decoder` This function takes the FMOD Event defined earlier and the Odin Media Stream as Inputs. If both are valid, it will assign the Media Stream and then play the FMOD Event. This should look something like this:
 
-![Replacing Blueprint Nodes](https://docs.4players.io/assets/images/odin-wwise-blueprint-69bff61ce84481a2520037fe92ea0eb8.png)
+![Replacing Blueprint Nodes](/img/unreal-blueprint-replace-nodes.png)
 
 Like with the `OdinSynthComponent`, you can also choose to place the `UOdinFmodAdapter` directly on the Player Character
 as a component and then reference it in your `OnMediaAdded` event handler. This way you do not have to create it in the
