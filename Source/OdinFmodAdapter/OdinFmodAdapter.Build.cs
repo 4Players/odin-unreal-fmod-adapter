@@ -24,7 +24,8 @@ public class OdinFmodAdapter : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Slate",
-				"SlateCore"
+				"SlateCore",
+				"OdinLibrary"
 			}
 			);
 	}
