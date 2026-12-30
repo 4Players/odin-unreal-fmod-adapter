@@ -35,13 +35,13 @@ public:
 	/**
 	 * Velocity of the voice source in Unreal units per second, passed to FMOD every tick.
 	 * By default the component's own velocity or its owner's if the component has none (non-root components report zero).
-	 * Override in C++ or Blueprints to supply a different velocity.
+	 * Override in C++ to supply a different velocity.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Odin|Sound")
 	FVector GetVoiceVelocity() const;
 
 	/**
-	 * Returns the FMOD mixer sample rate. Create the decoder with this value when using UOdinFmodAdapter.
+	 * Returns the FMOD mixer sample rate. A decoder with this rate is played without resampling. Other rates work too, FMOD resamples them.
 	 * Falls back to 48000 while the FMOD runtime system is unavailable.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Odin|Sound")
@@ -54,9 +54,9 @@ protected:
 
 	virtual FVector GetVoiceVelocity_Implementation() const;
 
-	// Stops the voice and releases all FMOD objects. Called from EndPlay and (in editor) before FMOD tears down its PIE system.
+	// Called from EndPlay and, in the editor, before FMOD shuts down its PIE system.
 	virtual void ReleaseFmodResources() PURE_VIRTUAL(UOdinFmodAdapterBase::ReleaseFmodResources, );
 
-	// Pauses the voice while the component is inactive. Can be called before the voice has started.
+	// Pauses or resumes the voice. Can be called before the voice has started.
 	virtual void ApplyActiveState() PURE_VIRTUAL(UOdinFmodAdapterBase::ApplyActiveState, );
 };

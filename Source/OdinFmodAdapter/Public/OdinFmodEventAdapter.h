@@ -13,7 +13,6 @@ struct FOdinFmodDecoderPlayback;
 
 /**
  * Plays an ODIN voice through an FMOD Studio event that contains a programmer instrument.
- * The event is authored in FMOD Studio.
  * Compared to UOdinFmodAdapter the voice is delayed by the stream buffer (StreamBufferMs) in addition to the usual FMOD output latency.
  */
 UCLASS( ClassGroup=(Odin), meta=(BlueprintSpawnableComponent) )
@@ -42,9 +41,8 @@ public:
 
 	/**
 	 * Size of the FMOD stream buffer in milliseconds. This adds directly to the voice latency. Read when the event starts.
-	 * Values below 40 ms lower the latency but usually cause voice issues. Increase the value slightly if you experience dropouts under load.
-	 * Limited to 80 ms. FMOD requests audio about once per buffer, and the ODIN plugin treats gaps of more than 100 ms as a stall and discards voice to catch up.
-	 * Larger values would therefore cause dropouts. 
+	 * Values below 40 ms cause dropouts and audible noise. Increase the value slightly if you experience dropouts under load.
+	 * Limited to 80 ms, because the ODIN plugin discards voice if FMOD requests audio less often than every 100 ms.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound", meta = (ClampMin = "20", ClampMax = "80", UIMin = "40", UIMax = "80", ForceUnits = "Milliseconds"))
 	int32 StreamBufferMs = 40;
@@ -55,11 +53,12 @@ protected:
 	virtual void ApplyActiveState() override;
 
 private:
-	static FMOD_RESULT F_CALL EventCallback(FMOD_STUDIO_EVENT_CALLBACK_TYPE Type, FMOD_STUDIO_EVENTINSTANCE* Event, void* Parameters);
+	// Called by FMOD on its own threads.
+	static FMOD_RESULT F_CALL StaticEventCallback(FMOD_STUDIO_EVENT_CALLBACK_TYPE Type, FMOD_STUDIO_EVENTINSTANCE* Event, void* Parameters);
 
-	static FMOD_RESULT F_CALL PcmReadCallback(FMOD_SOUND* Sound, void* Data, unsigned int DataLength);
+	static FMOD_RESULT F_CALL StaticPcmReadCallback(FMOD_SOUND* Sound, void* Data, unsigned int DataLength);
 
-	// State shared with FMOD's threads.
+	// Shared with FMOD's threads.
 	TSharedPtr<FOdinFmodDecoderPlayback, ESPMode::ThreadSafe> Playback;
 
 	FMOD::Studio::EventInstance* Instance = nullptr;
@@ -68,7 +67,6 @@ private:
 
 	void StartEvent();
 
-	// Stops and releases the event.
 	void ReleaseEvent();
 
 	void Update3DAttributes();

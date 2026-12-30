@@ -19,7 +19,7 @@ struct FOdinFmodDecoderPlayback
 	FMOD::System* CoreSystem = nullptr;
 
 	TAtomic<bool> bHasDecoder { false };
-	// Format of the next FMOD stream sound. Read when the event creates its programmer sound.
+	// Format of the next stream sound.
 	TAtomic<int32> Channels { 1 };
 	TAtomic<int32> SampleRate { 48000 };
 	TAtomic<int32> BufferMs { 40 };
@@ -62,7 +62,7 @@ void UOdinFmodEventAdapter::AssignOdinDecoder(UOdinDecoder* Decoder)
 	UE_LOG(OdinFmodAdapter, Log, TEXT("OdinFmodEventAdapter[%s]: decoder assigned (Decoder=%s, SampleRate=%d, Channels=%d)"),
 		*GetPathName(), *Decoder->GetPathName(), Decoder->SampleRate, NewChannels);
 
-	// The FMOD stream sound's format is fixed when it's created, so a running event has to restart to pick up the new one.
+	// The format of a stream sound is fixed, so a running event has to restart.
 	if (bFormatChanged && Instance)
 	{
 		ReleaseEvent();
@@ -111,12 +111,13 @@ void UOdinFmodEventAdapter::StartEvent()
 
 	EnsurePlayback();
 	System->getCoreSystem(&Playback->CoreSystem);
-	// The property limits only apply to editor input, so values saved with older limits are clamped here.
+	// ClampMin and ClampMax only limit input in the editor.
 	Playback->BufferMs = FMath::Clamp(StreamBufferMs, 20, 80);
 
+	// FMOD can still call back after this component is destroyed, so it gets its own shared pointer.
 	// Freed in the DESTROYED callback.
 	Instance->setUserData(new FOdinFmodDecoderPlaybackRef(Playback));
-	Instance->setCallback(&UOdinFmodEventAdapter::EventCallback,
+	Instance->setCallback(&UOdinFmodEventAdapter::StaticEventCallback,
 		FMOD_STUDIO_EVENT_CALLBACK_CREATE_PROGRAMMER_SOUND | FMOD_STUDIO_EVENT_CALLBACK_DESTROY_PROGRAMMER_SOUND | FMOD_STUDIO_EVENT_CALLBACK_DESTROYED);
 
 	for (const TPair<FName, float>& Parameter : Parameters)
@@ -130,7 +131,6 @@ void UOdinFmodEventAdapter::StartEvent()
 	Update3DAttributes();
 	Instance->start();
 
-	// Stays paused if the component starts inactive.
 	ApplyActiveState();
 }
 
@@ -140,7 +140,7 @@ void UOdinFmodEventAdapter::ReleaseEvent()
 	{
 		if (Instance->isValid())
 		{
-			// The FMOD stream sound is released in the DESTROY_PROGRAMMER_SOUND callback once FMOD is done with it.
+			// The stream sound is released in the DESTROY_PROGRAMMER_SOUND callback.
 			Instance->stop(FMOD_STUDIO_STOP_IMMEDIATE);
 			Instance->release();
 		}
@@ -185,9 +185,8 @@ void UOdinFmodEventAdapter::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 	if (!Playback || !Playback->bHasDecoder) return;
 
-	// Keep the decoder drained while FMOD doesn't pull the stream sound (paused, virtualized or not started).
-	// While it plays this isn't needed. The generator catches up by itself in OnGenerateAudio if FMOD's last read was more than 100 ms ago,
-	// which is also why StreamBufferMs has to stay below that.
+	// Keep the decoder drained while FMOD doesn't read the stream sound (paused, virtualized or not started).
+	// While it plays, OnGenerateAudio catches up by itself.
 	bool bPulling = false;
 	if (Instance && Instance->isValid())
 	{
@@ -205,7 +204,7 @@ void UOdinFmodEventAdapter::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 }
 
-FMOD_RESULT F_CALL UOdinFmodEventAdapter::EventCallback(FMOD_STUDIO_EVENT_CALLBACK_TYPE Type, FMOD_STUDIO_EVENTINSTANCE* Event, void* Parameters)
+FMOD_RESULT F_CALL UOdinFmodEventAdapter::StaticEventCallback(FMOD_STUDIO_EVENT_CALLBACK_TYPE Type, FMOD_STUDIO_EVENTINSTANCE* Event, void* Parameters)
 {
 	// Runs on FMOD's Studio thread.
 	FMOD::Studio::EventInstance* EventInstance = reinterpret_cast<FMOD::Studio::EventInstance*>(Event);
@@ -222,19 +221,17 @@ FMOD_RESULT F_CALL UOdinFmodEventAdapter::EventCallback(FMOD_STUDIO_EVENT_CALLBA
 		const int32 Channels = DecoderPlayback.Channels;
 		const int32 SampleRate = DecoderPlayback.SampleRate;
 
-		// FMOD resamples the sound to the mixer rate, so any decoder sample rate works.
 		FMOD_CREATESOUNDEXINFO ExInfo = {};
 		ExInfo.cbsize = sizeof(FMOD_CREATESOUNDEXINFO);
 		ExInfo.numchannels = Channels;
 		ExInfo.defaultfrequency = SampleRate;
 		ExInfo.format = FMOD_SOUND_FORMAT_PCMFLOAT;
 		ExInfo.decodebuffersize = FMath::Max(64, SampleRate * DecoderPlayback.BufferMs / 1000);
-		// Only sets the loop length, the sound plays whatever the decoder delivers.
-		// The programmer instrument needs Loop Instrument enabled in FMOD Studio. FMOD_LOOP_NORMAL alone has no effect there,
-		// and without the toggle the event stops for good after this length (10 seconds).
+		// Loop length of 10 seconds. The event stops after that if Loop Instrument is off in FMOD Studio,
+		// FMOD_LOOP_NORMAL alone has no effect there.
 		ExInfo.length = SampleRate * Channels * sizeof(float) * 10;
-		ExInfo.pcmreadcallback = &UOdinFmodEventAdapter::PcmReadCallback;
-		// Freed in the DESTROY_PROGRAMMER_SOUND callback after the sound is released.
+		ExInfo.pcmreadcallback = &UOdinFmodEventAdapter::StaticPcmReadCallback;
+		// Freed in the DESTROY_PROGRAMMER_SOUND callback.
 		ExInfo.userdata = new FOdinFmodDecoderPlaybackRef(*PlaybackRef);
 
 		FMOD::Sound* Sound = nullptr;
@@ -271,7 +268,7 @@ FMOD_RESULT F_CALL UOdinFmodEventAdapter::EventCallback(FMOD_STUDIO_EVENT_CALLBA
 	return FMOD_OK;
 }
 
-FMOD_RESULT F_CALL UOdinFmodEventAdapter::PcmReadCallback(FMOD_SOUND* Sound, void* Data, unsigned int DataLength)
+FMOD_RESULT F_CALL UOdinFmodEventAdapter::StaticPcmReadCallback(FMOD_SOUND* Sound, void* Data, unsigned int DataLength)
 {
 	// Runs on FMOD's stream thread. DataLength is in bytes.
 	FMemory::Memzero(Data, DataLength);

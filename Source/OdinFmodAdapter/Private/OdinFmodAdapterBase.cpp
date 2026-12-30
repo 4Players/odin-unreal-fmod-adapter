@@ -48,7 +48,6 @@ void UOdinFmodAdapterBase::Deactivate()
 
 FVector UOdinFmodAdapterBase::GetVoiceVelocity_Implementation() const
 {
-	// Movement only updates the velocity of the actor's root component, so a child component usually reports zero.
 	const FVector OwnVelocity = GetComponentVelocity();
 	const AActor* Owner = GetOwner();
 	return (!OwnVelocity.IsNearlyZero() || !Owner) ? OwnVelocity : Owner->GetVelocity();

@@ -12,8 +12,6 @@
 
 void UOdinFmodAdapter::EnsureSoundGenerator()
 {
-	// Only ever called on the game thread before the channel exists, or when the generator already exists,
-	// so the FMOD mixer thread never sees this pointer change.
 	if (!SoundGenerator)
 	{
 		SoundGenerator = MakeShared<FOdinSoundGenerator, ESPMode::ThreadSafe>();
@@ -26,7 +24,7 @@ void UOdinFmodAdapter::AssignOdinDecoder(UOdinDecoder* Decoder)
 
 	if (nullptr == Decoder)
 	{
-		// Detaching on purpose: the DSP plays silence without logging a missing decoder.
+		// Detached on purpose, so GenerateVoice shouldn't log a warning.
 		bLoggedMissingDecoder.Store(true);
 		bHasDecoder = false;
 		SoundGenerator->SetOdinDecoder(nullptr);
@@ -48,18 +46,19 @@ void UOdinFmodAdapter::AssignOdinDecoder(UOdinDecoder* Decoder)
 		*GetPathName(), *Decoder->GetPathName(), bHandleValid ? TEXT("true") : TEXT("false"),
 		Decoder->SampleRate, Decoder->bStereo ? 2 : 1, GetWorld() ? static_cast<int32>(GetWorld()->GetNetMode()) : -1);
 
-	// The DSP runs at the FMOD mixer rate and does no resampling.
-	if (FMOD::Studio::System* System = IFMODStudioModule::Get().GetStudioSystem(EFMODSystemContext::Runtime))
+	UpdateChannelFrequency();
+}
+
+void UOdinFmodAdapter::UpdateChannelFrequency()
+{
+	if (!Channel || !PlaybackDecoder) return;
+
+	// By default the channel runs at the mixer rate, which changes the pitch if the decoder's rate is different.
+	// With the decoder's rate set, FMOD resamples the voice.
+	if (Channel->setFrequency(static_cast<float>(PlaybackDecoder->SampleRate)) != FMOD_OK)
 	{
-		FMOD::System* CoreSystem = nullptr;
-		int MixerRate = 0;
-		if (System->getCoreSystem(&CoreSystem) == FMOD_OK && CoreSystem->getSoftwareFormat(&MixerRate, nullptr, nullptr) == FMOD_OK
-			&& MixerRate != Decoder->SampleRate)
-		{
-			UE_LOG(OdinFmodAdapter, Error,
-				TEXT("OdinFmodAdapter[%s]: decoder sample rate %d differs from the FMOD mixer rate %d. Voice will play at the wrong pitch, create the decoder with %d."),
-				*GetPathName(), Decoder->SampleRate, MixerRate, MixerRate);
-		}
+		UE_LOG(OdinFmodAdapter, Error, TEXT("OdinFmodAdapter[%s]: failed to set the channel to the decoder sample rate %d"),
+			*GetPathName(), PlaybackDecoder->SampleRate);
 	}
 }
 
@@ -78,32 +77,59 @@ void UOdinFmodAdapter::SetAttenuation(EFmodDspPan3dRolloffType InRolloffType, fl
 	Update3DPosition();
 }
 
-FMOD_RESULT UOdinFmodAdapter::OdinDSPReadCallback(FMOD_DSP_STATE* dsp_state, float* inbuffer, float* outbuffer, unsigned int length, int inchannels, int* outchannels)
+UOdinFmodAdapter* UOdinFmodAdapter::GetAdapter(FMOD_DSP_STATE* DspState)
 {
-	void* userdata;
-
-	dsp_state->functions->getuserdata(dsp_state, &userdata);
-
-	*outchannels = 1;
-
-	UOdinFmodAdapter* instance = reinterpret_cast<UOdinFmodAdapter*>(userdata);
-
-	return instance->dspreadcallback(dsp_state, outbuffer, length, inchannels);
+	void* UserData = nullptr;
+	DspState->functions->getuserdata(DspState, &UserData);
+	return static_cast<UOdinFmodAdapter*>(UserData);
 }
+
+#if FMOD_PLUGIN_SDK_VERSION >= 204
+FMOD_RESULT F_CALL UOdinFmodAdapter::StaticProcessCallback(FMOD_DSP_STATE* DspState, unsigned int Length, const FMOD_DSP_BUFFER* /*InBuffer*/, const FMOD_DSP_BUFFER* OutBuffer)
+{
+	if (!OutBuffer || !OutBuffer->buffer)
+		return FMOD_ERR_INVALID_PARAM;
+
+	// One channel, as set with outchannels in BeginPlay.
+	UOdinFmodAdapter* Adapter = GetAdapter(DspState);
+	if (!Adapter)
+	{
+		FMemory::Memzero(OutBuffer->buffer, sizeof(float) * Length);
+		return FMOD_OK;
+	}
+	Adapter->GenerateVoice(OutBuffer->buffer, static_cast<int32>(Length));
+	return FMOD_OK;
+}
+#else
+FMOD_RESULT F_CALL UOdinFmodAdapter::StaticReadCallback(FMOD_DSP_STATE* DspState, float* /*InBuffer*/, float* OutBuffer, unsigned int Length, int /*InChannels*/, int* OutChannels)
+{
+	if (!OutBuffer)
+		return FMOD_ERR_INVALID_PARAM;
+
+	*OutChannels = 1;
+
+	UOdinFmodAdapter* Adapter = GetAdapter(DspState);
+	if (!Adapter)
+	{
+		FMemory::Memzero(OutBuffer, sizeof(float) * Length);
+		return FMOD_OK;
+	}
+	Adapter->GenerateVoice(OutBuffer, static_cast<int32>(Length));
+	return FMOD_OK;
+}
+#endif
 
 void UOdinFmodAdapter::Update3DPosition()
 {
-	if (!Channel || !dsp_pan) return;
+	if (!Channel || !PanDsp) return;
 
 	FMOD::Studio::System* System = IFMODStudioModule::Get().GetStudioSystem(EFMODSystemContext::Runtime);
 	if (!System) return;
 
-	// The voice is emitted from this component. Convert with the FMOD plugin's own helpers, so units and axes always match the listeners it sets.
-	FMOD_3D_ATTRIBUTES absattr = { 0 };
-	FMODUtils::Assign(absattr, GetComponentTransform());
-	absattr.velocity = FMODUtils::ConvertWorldVector(GetVoiceVelocity());
+	FMOD_3D_ATTRIBUTES Absolute = { 0 };
+	FMODUtils::Assign(Absolute, GetComponentTransform());
+	Absolute.velocity = FMODUtils::ConvertWorldVector(GetVoiceVelocity());
 
-	// Use the listeners the FMOD plugin maintains for all other FMOD sounds
 	int NumListeners = 0;
 	if (System->getNumListeners(&NumListeners) != FMOD_OK || NumListeners < 1) return;
 	NumListeners = FMath::Min(NumListeners, FMOD_MAX_LISTENERS);
@@ -111,7 +137,7 @@ void UOdinFmodAdapter::Update3DPosition()
 	auto Dot = [](const FMOD_VECTOR& A, const FMOD_VECTOR& B) { return A.x * B.x + A.y * B.y + A.z * B.z; };
 	auto Sub = [](const FMOD_VECTOR& A, const FMOD_VECTOR& B) { return FMOD_VECTOR{ A.x - B.x, A.y - B.y, A.z - B.z }; };
 
-	FMOD_DSP_PARAMETER_3DATTRIBUTES_MULTI attrs = { 0 };
+	FMOD_DSP_PARAMETER_3DATTRIBUTES_MULTI Attributes = { 0 };
 	int Count = 0;
 	for (int ListenerIndex = 0; ListenerIndex < NumListeners; ++ListenerIndex)
 	{
@@ -121,27 +147,26 @@ void UOdinFmodAdapter::Update3DPosition()
 		float Weight = 1.0f;
 		System->getListenerWeight(ListenerIndex, &Weight);
 
-		// The relative attributes are expressed in the listener's own frame, so panning follows listener rotation.
 		// FMOD is left-handed: right = up x forward.
 		const FMOD_VECTOR& L = Listener.forward;
 		const FMOD_VECTOR& U = Listener.up;
 		const FMOD_VECTOR R = { U.y * L.z - U.z * L.y, U.z * L.x - U.x * L.z, U.x * L.y - U.y * L.x };
 		auto ToListenerSpace = [&](const FMOD_VECTOR& V) { return FMOD_VECTOR{ Dot(V, R), Dot(V, U), Dot(V, L) }; };
 
-		FMOD_3D_ATTRIBUTES& Rel = attrs.relative[Count];
-		Rel.position = ToListenerSpace(Sub(absattr.position, Listener.position));
-		Rel.velocity = ToListenerSpace(Sub(absattr.velocity, Listener.velocity));
-		Rel.forward = ToListenerSpace(absattr.forward);
-		Rel.up = ToListenerSpace(absattr.up);
-		attrs.weight[Count] = Weight;
+		FMOD_3D_ATTRIBUTES& Rel = Attributes.relative[Count];
+		Rel.position = ToListenerSpace(Sub(Absolute.position, Listener.position));
+		Rel.velocity = ToListenerSpace(Sub(Absolute.velocity, Listener.velocity));
+		Rel.forward = ToListenerSpace(Absolute.forward);
+		Rel.up = ToListenerSpace(Absolute.up);
+		Attributes.weight[Count] = Weight;
 		++Count;
 	}
 	if (Count == 0) return;
 
-	attrs.numlisteners = Count;
-	attrs.absolute = absattr;
+	Attributes.numlisteners = Count;
+	Attributes.absolute = Absolute;
 
-	dsp_pan->setParameterData(FMOD_DSP_PAN_3D_POSITION, &attrs, sizeof(FMOD_DSP_PARAMETER_3DATTRIBUTES_MULTI));
+	PanDsp->setParameterData(FMOD_DSP_PAN_3D_POSITION, &Attributes, sizeof(FMOD_DSP_PARAMETER_3DATTRIBUTES_MULTI));
 }
 
 void UOdinFmodAdapter::UpdateAttenuationSettings()
@@ -151,14 +176,14 @@ void UOdinFmodAdapter::UpdateAttenuationSettings()
 		Channel->setVolume(OutputGain);
 	}
 
-	if (!dsp_pan) return;
+	if (!PanDsp) return;
 
-	dsp_pan->setParameterInt(FMOD_DSP_PAN_3D_ROLLOFF, static_cast<int>(RolloffType));
-	dsp_pan->setParameterFloat(FMOD_DSP_PAN_3D_MIN_DISTANCE, MinimumDistance);
-	dsp_pan->setParameterFloat(FMOD_DSP_PAN_3D_MAX_DISTANCE, MaximumDistance);
-	dsp_pan->setParameterInt(FMOD_DSP_PAN_3D_EXTENT_MODE, static_cast<int>(ExtentMode));
-	dsp_pan->setParameterFloat(FMOD_DSP_PAN_3D_SOUND_SIZE, SoundSize);
-	dsp_pan->setParameterFloat(FMOD_DSP_PAN_3D_MIN_EXTENT, MinimumExtent);
+	PanDsp->setParameterInt(FMOD_DSP_PAN_3D_ROLLOFF, static_cast<int>(RolloffType));
+	PanDsp->setParameterFloat(FMOD_DSP_PAN_3D_MIN_DISTANCE, MinimumDistance);
+	PanDsp->setParameterFloat(FMOD_DSP_PAN_3D_MAX_DISTANCE, MaximumDistance);
+	PanDsp->setParameterInt(FMOD_DSP_PAN_3D_EXTENT_MODE, static_cast<int>(ExtentMode));
+	PanDsp->setParameterFloat(FMOD_DSP_PAN_3D_SOUND_SIZE, SoundSize);
+	PanDsp->setParameterFloat(FMOD_DSP_PAN_3D_MIN_EXTENT, MinimumExtent);
 }
 
 void UOdinFmodAdapter::BeginPlay()
@@ -177,29 +202,36 @@ void UOdinFmodAdapter::BeginPlay()
 	FMOD::System* CoreSystem = nullptr;
 	System->getCoreSystem(&CoreSystem);
 
-	// Must exist before the channel starts, so the mixer thread never sees it being created.
+	// Must exist before the channel starts, because the mixer thread reads the pointer without a lock.
 	EnsureSoundGenerator();
 
-	FMOD_DSP_DESCRIPTION desc = { 0 };
-	desc.read = OdinDSPReadCallback;
-	desc.userdata = this;
-	desc.numoutputbuffers = 1;
-	desc.pluginsdkversion = FMOD_PLUGIN_SDK_VERSION;
+	FMOD_DSP_DESCRIPTION Description = { 0 };
+	Description.pluginsdkversion = FMOD_PLUGIN_SDK_VERSION;
+	Description.userdata = this;
+#if FMOD_PLUGIN_SDK_VERSION >= 204
+	Description.mode = FMOD_DSP_MODE_GENERATOR;
+	Description.outchannels = 1;
+	// A DSP without input goes idle after the cooldown, which is 0 by default.
+	Description.defaultcooldown = FMOD_DSP_COOLDOWN_INFINITE;
+	Description.process = StaticProcessCallback;
+#else
+	Description.numoutputbuffers = 1;
+	Description.read = StaticReadCallback;
+#endif
 
-	if (CoreSystem->createDSP(&desc, &mOdinDSP) != FMOD_OK)
+	if (CoreSystem->createDSP(&Description, &OdinDsp) != FMOD_OK)
 	{
 		UE_LOG(OdinFmodAdapter, Error, TEXT("OdinFmodAdapter[%s]: failed to create Odin DSP"), *GetPathName());
-		mOdinDSP = nullptr;
+		OdinDsp = nullptr;
 		return;
 	}
 
-	// Route the voice into its Studio bus so designers can mix and add effects to it in FMOD Studio.
 	FMOD::ChannelGroup* OutputGroup = nullptr;
 	if (!VoiceBusPath.IsEmpty())
 	{
 		if (System->getBus(TCHAR_TO_UTF8(*VoiceBusPath), &VoiceBus) == FMOD_OK && VoiceBus->lockChannelGroup() == FMOD_OK)
 		{
-			// The bus's channel group is created asynchronously. Flush so it exists now.
+			// The channel group is created asynchronously.
 			System->flushCommands();
 			if (VoiceBus->getChannelGroup(&OutputGroup) != FMOD_OK)
 			{
@@ -222,40 +254,39 @@ void UOdinFmodAdapter::BeginPlay()
 		CoreSystem->getMasterChannelGroup(&OutputGroup);
 	}
 
-	// Each peer plays on its own channel, mixed in alongside all other FMOD audio. Start paused until it's set up.
-	if (CoreSystem->playDSP(mOdinDSP, OutputGroup, true, &Channel) != FMOD_OK)
+	// Starts paused, ApplyActiveState resumes it.
+	if (CoreSystem->playDSP(OdinDsp, OutputGroup, true, &Channel) != FMOD_OK)
 	{
 		UE_LOG(OdinFmodAdapter, Error, TEXT("OdinFmodAdapter[%s]: failed to play Odin DSP"), *GetPathName());
 		Channel = nullptr;
 		return;
 	}
 
-	// Highest priority, so game sounds can't steal the voice channel.
+	// 0 is the highest priority, so game sounds can't steal the channel.
 	Channel->setPriority(0);
 
-	if (bSpatialize && CoreSystem->createDSPByType(FMOD_DSP_TYPE_PAN, &dsp_pan) == FMOD_OK)
+	if (bSpatialize && CoreSystem->createDSPByType(FMOD_DSP_TYPE_PAN, &PanDsp) == FMOD_OK)
 	{
-		if (Channel->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, dsp_pan) == FMOD_OK)
+		if (Channel->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, PanDsp) == FMOD_OK)
 		{
-			// Pan to the full speaker layout of the mix (stereo, 5.1, 7.1, ...)
-			dsp_pan->setParameterInt(FMOD_DSP_PAN_MODE, (int)FMOD_DSP_PAN_MODE_SURROUND);
-
-			// Set Pan Mode to full 3D Positional
-			dsp_pan->setParameterFloat(FMOD_DSP_PAN_3D_PAN_BLEND, 1.0f);
+			PanDsp->setParameterInt(FMOD_DSP_PAN_MODE, (int)FMOD_DSP_PAN_MODE_SURROUND);
+			PanDsp->setParameterFloat(FMOD_DSP_PAN_3D_PAN_BLEND, 1.0f);
 
 			Update3DPosition();
 		}
 		else
 		{
 			UE_LOG(OdinFmodAdapter, Error, TEXT("OdinFmodAdapter[%s]: failed to add pan DSP, voice plays non-positional"), *GetPathName());
-			dsp_pan->release();
-			dsp_pan = nullptr;
+			PanDsp->release();
+			PanDsp = nullptr;
 		}
 	}
 
 	UpdateAttenuationSettings();
 
-	// Stays paused if the component starts inactive.
+	// The decoder may have been assigned before the channel existed.
+	UpdateChannelFrequency();
+
 	ApplyActiveState();
 }
 
@@ -277,16 +308,16 @@ void UOdinFmodAdapter::ReleaseFmodResources()
 		Channel->stop();
 		Channel = nullptr;
 	}
-	if (dsp_pan)
+	if (PanDsp)
 	{
-		dsp_pan->release();
-		dsp_pan = nullptr;
+		PanDsp->release();
+		PanDsp = nullptr;
 	}
-	if (mOdinDSP)
+	if (OdinDsp)
 	{
-		// release() synchronizes with the mixer, so the read callback won't run on this object afterwards.
-		mOdinDSP->release();
-		mOdinDSP = nullptr;
+		// release() synchronizes with the mixer, so the callback won't run on this object afterwards.
+		OdinDsp->release();
+		OdinDsp = nullptr;
 	}
 	if (VoiceBus)
 	{
@@ -311,33 +342,29 @@ void UOdinFmodAdapter::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	}
 }
 
-FMOD_RESULT UOdinFmodAdapter::dspreadcallback(FMOD_DSP_STATE* dsp_state, float* data, unsigned int datalen, int inchannels)
+void UOdinFmodAdapter::GenerateVoice(float* OutAudio, int32 NumFrames)
 {
-	if (!data)
-		return FMOD_ERR_INVALID_PARAM;
-
-	// Runs on the FMOD mixer thread: no UObject access here.
+	// Runs on the FMOD mixer thread, no UObject access here.
 	if (!SoundGenerator || !bHasDecoder)
 	{
-		FMemory::Memzero(data, sizeof(float) * datalen);
+		FMemory::Memzero(OutAudio, sizeof(float) * NumFrames);
 		if (!bLoggedMissingDecoder.Exchange(true))
 		{
-			UE_LOG(OdinFmodAdapter, Warning, TEXT("OdinFmodAdapter: DSP callback is active but no decoder is assigned (Frames=%u)"), datalen);
+			UE_LOG(OdinFmodAdapter, Warning, TEXT("OdinFmodAdapter: DSP callback is active but no decoder is assigned (Frames=%d)"), NumFrames);
 		}
-		return FMOD_OK;
+		return;
 	}
 
-	// The DSP outputs mono (the pan DSP spatializes it). A stereo decoder is downmixed.
-	// The generator leaves the buffer untouched if the decoder can't be popped (e.g. its handle became invalid), so start from silence.
+	// OnGenerateAudio leaves the buffer untouched if it can't read the decoder, so clear it first.
 	const int32 NumChannels = DecoderChannels;
 	if (NumChannels == 1)
 	{
-		FMemory::Memzero(data, sizeof(float) * datalen);
-		SoundGenerator->OnGenerateAudio(data, (int32)datalen);
-		return FMOD_OK;
+		FMemory::Memzero(OutAudio, sizeof(float) * NumFrames);
+		SoundGenerator->OnGenerateAudio(OutAudio, NumFrames);
+		return;
 	}
 
-	const int32 NumSamples = (int32)datalen * NumChannels;
+	const int32 NumSamples = NumFrames * NumChannels;
 	if (DecodeBuffer.Num() < NumSamples)
 	{
 		DecodeBuffer.SetNumUninitialized(NumSamples);
@@ -345,16 +372,15 @@ FMOD_RESULT UOdinFmodAdapter::dspreadcallback(FMOD_DSP_STATE* dsp_state, float* 
 	FMemory::Memzero(DecodeBuffer.GetData(), sizeof(float) * NumSamples);
 	SoundGenerator->OnGenerateAudio(DecodeBuffer.GetData(), NumSamples);
 
+	// The DSP outputs mono, the pan DSP spatializes it.
 	const float Scale = 1.0f / NumChannels;
-	for (unsigned int Frame = 0; Frame < datalen; ++Frame)
+	for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 	{
 		float Sum = 0.0f;
 		for (int32 Ch = 0; Ch < NumChannels; ++Ch)
 		{
 			Sum += DecodeBuffer[Frame * NumChannels + Ch];
 		}
-		data[Frame] = Sum * Scale;
+		OutAudio[Frame] = Sum * Scale;
 	}
-
-	return FMOD_OK;
 }

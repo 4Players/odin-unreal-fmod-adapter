@@ -60,19 +60,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Meters"))
 	float MinimumDistance = 1.0f;
 
-	/** Distance in meters (FMOD units, 1 m = 100 Unreal units) at which the attenuation stops. Change at runtime with SetAttenuation. */
+	/** Distance in meters (FMOD units, 1 m = 100 Unreal units) at which the attenuation ends. From there on the voice is silent, except with the rolloff types Inverse and Custom. Change at runtime with SetAttenuation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Meters"))
 	float MaximumDistance = 20.0f;
 
-	/** How the voice's spread is calculated. Change at runtime with SetAttenuation. */
+	/**
+	 * How wide the voice sounds, from a single point to all around the listener.
+	 * Auto: narrow at a distance and wider within the minimum distance. User: set by Sound Size and Minimum Extent. Off: always a single point.
+	 * Change at runtime with SetAttenuation.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation")
 	EFmodDspPan3dExtentMode ExtentMode = EFmodDspPan3dExtentMode::FMOD_DSP_PAN_3D_EXTENT_MODE_AUTO;
 
-	/** Size of the voice source in meters, used when Extent Mode is User. Change at runtime with SetAttenuation. */
+	/** Size of the voice source in meters. The larger and closer it is, the wider the voice sounds. Used when Extent Mode is User. Change at runtime with SetAttenuation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Meters"))
 	float SoundSize = 0.0f;
 
-	/** Minimum spread in degrees, used when Extent Mode is User. Change at runtime with SetAttenuation. */
+	/** Minimum width of the voice in degrees at any distance, 0 (single point) to 360 (all around the listener). Used when Extent Mode is User. Change at runtime with SetAttenuation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation", meta = (ClampMin = "0.0", ClampMax = "360.0", UIMin = "0.0", UIMax = "360.0", Units = "Degrees"))
 	float MinimumExtent = 0.0f;
 
@@ -89,26 +93,34 @@ protected:
 	virtual void ApplyActiveState() override;
 
 private:
-	static FMOD_RESULT OdinDSPReadCallback(FMOD_DSP_STATE* dsp_state, float* inbuffer, float* outbuffer, unsigned int length, int inchannels, int* outchannels);
+	// Called by FMOD on the mixer thread. FMOD 2.04 replaced the read callback with a process callback.
+#if FMOD_PLUGIN_SDK_VERSION >= 204
+	static FMOD_RESULT F_CALL StaticProcessCallback(FMOD_DSP_STATE* DspState, unsigned int Length, const FMOD_DSP_BUFFER* InBuffer, const FMOD_DSP_BUFFER* OutBuffer);
+#else
+	static FMOD_RESULT F_CALL StaticReadCallback(FMOD_DSP_STATE* DspState, float* InBuffer, float* OutBuffer, unsigned int Length, int InChannels, int* OutChannels);
+#endif
 
-	// Runs on the FMOD mixer thread.
-	FMOD_RESULT dspreadcallback(FMOD_DSP_STATE* dsp_state, float* data, unsigned int datalen, int inchannels);
+	static UOdinFmodAdapter* GetAdapter(FMOD_DSP_STATE* DspState);
+
+	// Writes NumFrames mono samples to OutAudio.
+	void GenerateVoice(float* OutAudio, int32 NumFrames);
 
 	TSharedPtr<FOdinSoundGenerator, ESPMode::ThreadSafe> SoundGenerator;
 	TAtomic<bool> bLoggedMissingDecoder { false };
 	TAtomic<bool> bHasDecoder { false };
 	TAtomic<int32> DecoderChannels { 1 };
-	// Mixer thread only: interleaved decoder output before the downmix to mono.
+	// Only used on the mixer thread.
 	TArray<float> DecodeBuffer;
 
-	FMOD::DSP* dsp_pan = nullptr;
-	FMOD::DSP* mOdinDSP = nullptr;
+	FMOD::DSP* PanDsp = nullptr;
+	FMOD::DSP* OdinDsp = nullptr;
 
-	// This peer's own FMOD channel, playing mOdinDSP into the voice bus.
 	FMOD::Channel* Channel = nullptr;
 	FMOD::Studio::Bus* VoiceBus = nullptr;
 
 	void EnsureSoundGenerator();
+
+	void UpdateChannelFrequency();
 
 	void Update3DPosition();
 

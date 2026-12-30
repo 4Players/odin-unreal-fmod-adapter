@@ -7,7 +7,7 @@ the [FMOD Audio Solution](https://www.fmod.com/docs/2.03/unreal/welcome.html) in
 
 ## Guide
 
-Following is a guide on how to integrate the Plugin in your Unreal Engine project. Alternatively you can look it up in our [Developer Documentation](https://docs.4players.io/voice/unreal/guides/odin-fmod-adapter-unreal/#usage).
+Following is a guide on how to integrate the Plugin in your Unreal Engine project. Alternatively you can look it up in our [Developer Documentation](https://docs.4players.io/voice/unreal/guides/odin-fmod-unreal/#usage).
 
 ## Getting Started
 
@@ -35,7 +35,6 @@ The plugin contains two components that work as a substitute for the [UOdinSynth
 | Added latency | The stream buffer, `StreamBufferMs` (40 ms by default) | None beyond FMOD's normal output latency |
 | Spatialization | The event's spatializer, authored in FMOD Studio | FMOD pan DSP, configured on the component |
 | Mixing and effects | Everything an FMOD Studio event offers, per voice | Through the Studio bus in `VoiceBusPath` |
-| Sample rate | Any, FMOD resamples | Decoder has to match the FMOD mixer rate, see `Get Fmod Sample Rate` |
 | Good fit for | Proximity chat where sound designers control each voice in FMOD Studio | Radio and other low latency voice, voices that share one effect chain |
 
 Both derive from the abstract `UOdinFmodAdapterBase`, which provides `Assign Odin Decoder`, `Get Voice Velocity` and `Get Fmod Sample Rate`. Use the base class for variables, casts and `Get Component by Class` in your Blueprints. You can then switch adapters by replacing the component, without changing the code that assigns the decoder.
@@ -65,13 +64,13 @@ The `UOdinFmodAdapter` needs no event. To let sound designers mix the voice, cre
 ### Integrating the Adapter in your Unreal Project
 
 1. Add one of the adapters to the actor that represents the speaking peer, usually that peer's character. Use it in place of the `OdinSynthComponent` from the [Odin Unreal Guide](https://docs.4players.io/voice/unreal/manual/).
-2. For the `UOdinFmodEventAdapter`, select your FMOD event in the component's `Event` property. It is read in `BeginPlay`.
-3. Call `Assign Odin Decoder` on the adapter with the peer's decoder, for example in your `OnPeerJoined` event handler.
-4. When the peer leaves, call `Assign Odin Decoder` without a decoder. The voice then plays silence.
+   If you use the `UOdinFmodEventAdapter`, also select your FMOD event in the component's `Event` property. It has to be set before the component's `BeginPlay`. To create the component at runtime in a Blueprint, use the `Add Odin Fmod Event Adapter` node, select it in the graph and choose the event in the Details panel.
+2. Call `Assign Odin Decoder` on the adapter with the peer's decoder, for example in your `OnPeerJoined` event handler. The decoder can use any sample rate, FMOD resamples the voice if needed.
+3. When the peer leaves, call `Assign Odin Decoder` without a decoder. The voice then plays silence.
 
 Deactivating the component pauses the voice, and activating it resumes it.
 
-`StreamBufferMs` of the `UOdinFmodEventAdapter` adds directly to the latency. Increase it slightly if you experience dropouts under load. It is limited to 80 ms, because the ODIN plugin treats gaps of more than 100 ms between audio requests as a stall and discards voice to catch up.
+`StreamBufferMs` of the `UOdinFmodEventAdapter` adds directly to the latency. Increase it slightly if you experience dropouts under load. Don't use values below 40 ms, because they cause dropouts and audible noise. The buffer is limited to 80 ms, because the ODIN plugin treats gaps of more than 100 ms between audio requests as a stall and discards voice to catch up.
 
 ### Upgrading from `UOdinFmodAdapterComponent`
 
@@ -79,7 +78,7 @@ Earlier versions contained a single `UOdinFmodAdapterComponent`, which played th
 
 1. `Play Odin Voice` is redirected to `Assign Odin Decoder`, which has no event input, so the Blueprint compiler reports the old input. Refresh the node to remove it.
 2. `Unassign Odin Decoder` is redirected to `Assign Odin Decoder` without a decoder. No change is needed.
-3. Attenuation and effects of the old event no longer apply. Set the attenuation on the component, and add effects to the Studio bus in `VoiceBusPath`.
+3. The `UOdinFmodAdapter` sends the voice directly to the FMOD mixer, so attenuation and effects of the old event no longer apply. Set the attenuation on the component, and add effects to the Studio bus in `VoiceBusPath`.
 4. Resave the Blueprints.
 
 To keep the voice in an FMOD event, replace the component with `UOdinFmodEventAdapter` and add a programmer instrument to your event as described above. The old component didn't need one. Without it the voice is silent.
