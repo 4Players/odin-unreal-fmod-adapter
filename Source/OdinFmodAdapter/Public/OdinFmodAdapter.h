@@ -45,11 +45,11 @@ public:
 	/**
 	 * FMOD Studio bus the voice is routed into. Adapter will fall back to the master bus if the bus can't be found. Read in BeginPlay.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound", meta = (ExposeOnSpawn = "true"))
 	FString VoiceBusPath = TEXT("bus:/Voice");
 
 	/** If true, audio is positioned in 3D at this component. If false, it plays non-positional (e.g. for radio). Read in BeginPlay. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound", meta = (ExposeOnSpawn = "true"))
 	bool bSpatialize = true;
 
 	/** How the volume falls off between the minimum and maximum distance. Change at runtime with SetAttenuation. */

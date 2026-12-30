@@ -64,7 +64,7 @@ The `UOdinFmodAdapter` needs no event. To let sound designers mix the voice, cre
 ### Integrating the Adapter in your Unreal Project
 
 1. Add one of the adapters to the actor that represents the speaking peer, usually that peer's character. Use it in place of the `OdinSynthComponent` from the [Odin Unreal Guide](https://docs.4players.io/voice/unreal/manual/).
-   If you use the `UOdinFmodEventAdapter`, also select your FMOD event in the component's `Event` property. It has to be set before the component's `BeginPlay`. To create the component at runtime in a Blueprint, use the `Add Odin Fmod Event Adapter` node, select it in the graph and choose the event in the Details panel.
+   If you use the `UOdinFmodEventAdapter`, also select your FMOD event in the component's `Event` property. It has to be set before the component's `BeginPlay`. To create the component at runtime in a Blueprint, use the `Add Component by Class` node with the class `Odin Fmod Event Adapter` and choose the event in the `Event` pin.
 2. Call `Assign Odin Decoder` on the adapter with the peer's decoder, for example in your `OnPeerJoined` event handler. The decoder can use any sample rate, FMOD resamples the voice if needed.
 3. When the peer leaves, call `Assign Odin Decoder` without a decoder. The voice then plays silence.
 

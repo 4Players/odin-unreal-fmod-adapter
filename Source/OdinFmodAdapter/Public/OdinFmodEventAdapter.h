@@ -32,7 +32,7 @@ public:
 	void SetParameter(FName Name, float Value);
 
 	/** FMOD Studio event to play the voice with. It needs a programmer instrument with Loop Instrument enabled, e.g. on the action sheet. Read in BeginPlay. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound", meta = (ExposeOnSpawn = "true"))
 	TObjectPtr<UFMODEvent> Event;
 
 	/** Initial values for event parameters, applied when the event starts. Change at runtime with SetParameter. */
@@ -44,7 +44,7 @@ public:
 	 * Values below 40 ms cause dropouts and audible noise. Increase the value slightly if you experience dropouts under load.
 	 * Limited to 80 ms, because the ODIN plugin discards voice if FMOD requests audio less often than every 100 ms.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound", meta = (ClampMin = "20", ClampMax = "80", UIMin = "40", UIMax = "80", ForceUnits = "Milliseconds"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Sound", meta = (ExposeOnSpawn = "true", ClampMin = "20", ClampMax = "80", UIMin = "40", UIMax = "80", ForceUnits = "Milliseconds"))
 	int32 StreamBufferMs = 40;
 
 protected:
