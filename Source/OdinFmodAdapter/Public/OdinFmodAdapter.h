@@ -15,8 +15,7 @@ enum class EFmodDspPan3dRolloffType : uint8 {
 	FMOD_DSP_PAN_3D_ROLLOFF_LINEARSQUARED UMETA(DisplayName = "Linear Squared"),
 	FMOD_DSP_PAN_3D_ROLLOFF_LINEAR UMETA(DisplayName = "Linear"),
 	FMOD_DSP_PAN_3D_ROLLOFF_INVERSE UMETA(DisplayName = "Inverse"),
-	FMOD_DSP_PAN_3D_ROLLOFF_INVERSETAPERED UMETA(DisplayName = "Inverse Tapered"),
-	FMOD_DSP_PAN_3D_ROLLOFF_CUSTOM UMETA(DisplayName = "Custom")
+	FMOD_DSP_PAN_3D_ROLLOFF_INVERSETAPERED UMETA(DisplayName = "Inverse Tapered")
 };
 
 UENUM(BlueprintType)
@@ -60,7 +59,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Meters"))
 	float MinimumDistance = 1.0f;
 
-	/** Distance in meters (FMOD units, 1 m = 100 Unreal units) at which the attenuation ends. From there on the voice is silent, except with the rolloff types Inverse and Custom. Change at runtime with SetAttenuation. */
+	/** Distance in meters (FMOD units, 1 m = 100 Unreal units) at which the attenuation ends. From there on the voice is silent, except with the rolloff type Inverse. Change at runtime with SetAttenuation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Odin|Attenuation", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Meters"))
 	float MaximumDistance = 20.0f;
 
